@@ -1,0 +1,191 @@
+openapi: 3.0.3
+info:
+  title: Inventory Service API
+  description: "Microservicio encargado de la gestión de inventario, reservas y confirmación de stock en un sistema de e-commerce distribuido."
+  version: 1.0.0
+servers:
+- url: http://localhost:8000
+  description: Local Development Server
+paths:
+  /api/inventory/products:
+    get:
+      summary: Obtener lista de productos con stock disponible
+      responses:
+        "200":
+          description: Lista de productos obtenida correctamente
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Product"
+        "503":
+          description: Servicio no disponible
+  /api/inventory/products/{id}:
+    get:
+      summary: Obtener producto por ID con stock actual
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: Producto encontrado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Product"
+        "404":
+          description: Producto no encontrado
+        "503":
+          description: Servicio no disponible
+  /api/inventory/reserve:
+    post:
+      summary: Reservar stock de un producto
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReserveRequest"
+            examples:
+              valido:
+                value:
+                  product_id: PS5-PRO-001
+                  cantidad: 2
+                  idempotency_key: abc-123
+              invalido:
+                value:
+                  product_id: ""
+                  cantidad: 0
+        required: true
+      responses:
+        "201":
+          description: Reserva creada exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StockReservation"
+        "400":
+          description: Datos inválidos
+        "404":
+          description: Producto no existe
+        "409":
+          description: Stock insuficiente o conflicto de concurrencia
+        "503":
+          description: Servicio no disponible
+  /api/inventory/release:
+    post:
+      summary: Liberar reserva de inventario (compensación Saga)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReleaseRequest"
+        required: true
+      responses:
+        "204":
+          description: Reserva liberada correctamente
+        "404":
+          description: Reserva no encontrada
+        "503":
+          description: Servicio no disponible
+  /api/inventory/confirm:
+    post:
+      summary: Confirmar compra y descontar stock definitivamente
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmRequest"
+        required: true
+      responses:
+        "204":
+          description: Compra confirmada y stock descontado
+        "409":
+          description: Inconsistencia de inventario
+        "503":
+          description: Servicio no disponible
+components:
+  schemas:
+    Product:
+      required:
+      - id
+      - name
+      - price
+      - stock_available
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        price:
+          type: number
+          format: float
+        stock_available:
+          type: integer
+    Inventory:
+      required:
+      - product_id
+      - stock_reserved
+      - stock_total
+      type: object
+      properties:
+        product_id:
+          type: string
+        stock_total:
+          type: integer
+        stock_reserved:
+          type: integer
+    StockReservation:
+      required:
+      - cantidad
+      - product_id
+      - reservation_id
+      - status
+      type: object
+      properties:
+        reservation_id:
+          type: string
+        product_id:
+          type: string
+        cantidad:
+          type: integer
+        status:
+          type: string
+          enum:
+          - RESERVED
+          - CONFIRMED
+          - RELEASED
+    ReserveRequest:
+      required:
+      - cantidad
+      - idempotency_key
+      - product_id
+      type: object
+      properties:
+        product_id:
+          minLength: 1
+          type: string
+        cantidad:
+          maximum: 3
+          minimum: 1
+          type: integer
+        idempotency_key:
+          type: string
+    ReleaseRequest:
+      required:
+      - reservation_id
+      type: object
+      properties:
+        reservation_id:
+          type: string
+    ConfirmRequest:
+      required:
+      - reservation_id
+      type: object
+      properties:
+        reservation_id:
+          type: string
